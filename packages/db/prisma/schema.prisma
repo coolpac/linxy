@@ -1,0 +1,507 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  telegramId   BigInt    @unique
+  username     String?
+  firstName    String?
+  lastName     String?
+  languageCode String    @default("ru")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ownedLandings Landing[]      @relation("LandingOwner")
+  activeLandingId String?
+  activeLanding   Landing?     @relation("ActiveLanding", fields: [activeLandingId], references: [id])
+  editorAccess  EditorInvite[]
+  subscription  Subscription?
+  referralLink  ReferralLink?
+  referredBy    ReferralLink?  @relation("ReferredUsers", fields: [referredById], references: [id])
+  referredById  String?
+  payments      Payment[]
+  auditLogs     AuditLog[]
+}
+
+model BotInstance {
+  id String @id @default(cuid())
+
+  encryptedToken String
+  botId          BigInt @unique
+  botUsername    String
+
+  webhookSecret String
+
+  greetingMessage  String?
+  greetingImageUrl String?
+
+  requiredChannelId       BigInt?
+  requiredChannelUsername String?
+
+  notifyNewBooking      Boolean @default(true)
+  notifyBookingReminder Boolean @default(true)
+  notifySubscription    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  landing Landing?
+}
+
+model Landing {
+  id   String @id @default(cuid())
+  slug String @unique
+
+  ownerId String
+  owner   User   @relation("LandingOwner", fields: [ownerId], references: [id])
+
+  botInstanceId String      @unique
+  botInstance   BotInstance @relation(fields: [botInstanceId], references: [id])
+
+  templateId String
+  template   Template @relation(fields: [templateId], references: [id])
+
+  status LandingStatus @default(DRAFT)
+
+  blocks Json @default("[]")
+
+  title       String
+  description String?
+
+  hasVerificationBadge Boolean @default(false)
+  hasBrandRemoved      Boolean @default(false)
+
+  contentRu Json?
+  contentEn Json?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  publishedAt DateTime?
+
+  hasScheduleFeature Boolean @default(false)
+  // Booking UI settings (optional, for landing owner)
+  bookingModalVariant String  @default("card")
+  bookingSlotStyle    String  @default("classic")
+  bookingBlurOverlay  Boolean @default(false)
+
+  services      Service[]
+  partners      Partner[]
+  products      Product[]
+  scheduleSlots ScheduleSlot[]
+  bookings      Booking[]
+  media         Media[]
+  editors       EditorInvite[]
+  analytics     AnalyticsEvent[]
+  activeForUsers User[]        @relation("ActiveLanding")
+}
+
+enum LandingStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model Template {
+  id          String @id @default(cuid())
+  slug        String @unique
+  name        String
+  nameRu      String
+  description String?
+
+  blockSchema Json
+  themeVars   Json
+
+  previewUrl String?
+
+  isDefault Boolean @default(false)
+  isPremium Boolean @default(false)
+  price     Int?
+
+  createdAt DateTime @default(now())
+
+  landings  Landing[]
+  purchases TemplatePurchase[]
+}
+
+model TemplatePurchase {
+  id         String  @id @default(cuid())
+  userId     String
+  templateId String
+  template   Template @relation(fields: [templateId], references: [id])
+
+  paymentId String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, templateId])
+}
+
+model Service {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  title     String
+  titleRu   String?
+  titleEn   String?
+
+  description   String?
+  descriptionRu String?
+  descriptionEn String?
+  category      String?
+
+  price    Int?
+  currency String @default("RUB")
+  duration Int?
+
+  imageUrl String?
+
+  ctaEnabled Boolean @default(false)
+  ctaText    String?
+  ctaType    String?
+  ctaUrl     String?
+
+  order    Int  @default(0)
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bookings Booking[]
+}
+
+model Partner {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  name       String
+  logoUrl    String?
+  websiteUrl String?
+
+  order    Int  @default(0)
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+}
+
+model Product {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String?
+
+  imageUrl String?
+
+  price    Int?
+  oldPrice Int?
+  currency String @default("RUB")
+
+  ctaText String @default("Купить")
+  ctaUrl  String
+
+  type               ProductType      @default(PHYSICAL)
+  digitalDelivery    DigitalDelivery?
+  digitalUrl         String?
+  digitalInstruction String?
+
+  order    Int  @default(0)
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ScheduleSlot {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  dayOfWeek Int
+  startTime String
+  endTime   String
+
+  specificDate DateTime?
+
+  slotDuration Int @default(60)
+  maxBookings  Int @default(1)
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+}
+
+model Booking {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id])
+
+  serviceId String?
+  service   Service? @relation(fields: [serviceId], references: [id])
+
+  visitorTelegramId BigInt
+  visitorName       String?
+  visitorPhone      String?
+
+  dateTime DateTime
+  status   BookingStatus @default(PENDING)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum ProductType {
+  PHYSICAL
+  DIGITAL
+}
+
+enum DigitalDelivery {
+  LINK
+  MANUAL
+}
+
+model Subscription {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id])
+
+  plan   SubscriptionPlan
+  status SubscriptionStatus @default(ACTIVE)
+
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+
+  provider   String @default("telegram")
+  externalId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum SubscriptionPlan {
+  PRO
+  PREMIUM
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+model Payment {
+  id     String @id @default(cuid())
+  userId String
+  user   User @relation(fields: [userId], references: [id])
+
+  type     PaymentType
+  amount   Int
+  currency String @default("RUB")
+
+  status PaymentStatus @default(PENDING)
+
+  provider  String
+  externalId String? @unique
+
+  idempotencyKey String @unique
+
+  metadata Json?
+
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+}
+
+enum PaymentType {
+  SUBSCRIPTION
+  ADDON_BADGE
+  ADDON_BRAND_REMOVAL
+  ADDON_ANALYTICS
+  TEMPLATE_PURCHASE
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+model ReferralLink {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id])
+
+  code String @unique
+
+  clicks      Int @default(0)
+  signups     Int @default(0)
+  conversions Int @default(0)
+
+  totalEarned Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  referredUsers User[]           @relation("ReferredUsers")
+  rewards       ReferralReward[]
+}
+
+model ReferralReward {
+  id             String @id @default(cuid())
+  referralLinkId String
+  referralLink   ReferralLink @relation(fields: [referralLinkId], references: [id])
+
+  referredUserId String
+
+  type   String
+  amount Int
+
+  status String   @default("pending")
+
+  createdAt DateTime @default(now())
+  paidAt    DateTime?
+}
+
+model EditorInvite {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  inviteCode String @unique
+
+  invitedUserId String?
+  invitedUser   User?   @relation(fields: [invitedUserId], references: [id])
+
+  permissions Json @default("{\"canEditContent\": true, \"canEditServices\": true, \"canEditSchedule\": false}")
+
+  status String @default("pending")
+
+  createdAt DateTime @default(now())
+  acceptedAt DateTime?
+  revokedAt  DateTime?
+}
+
+model Media {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  type String
+  url  String
+
+  filename String?
+  mimeType String?
+  size     Int?
+  width    Int?
+  height   Int?
+
+  createdAt DateTime @default(now())
+}
+
+model Broadcast {
+  id        String @id @default(cuid())
+  landingId String
+
+  message    String
+  imageUrl   String?
+  buttonText String?
+  buttonUrl  String?
+
+  segment String @default("all")
+
+  status      BroadcastStatus @default(DRAFT)
+  scheduledAt DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  totalRecipients Int @default(0)
+  delivered       Int @default(0)
+  failed          Int @default(0)
+  clicked         Int @default(0)
+
+  createdAt DateTime @default(now())
+}
+
+enum BroadcastStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  COMPLETED
+  CANCELLED
+}
+
+model AudienceMember {
+  id            String @id @default(cuid())
+  botInstanceId String
+
+  telegramId BigInt
+  username   String?
+  firstName  String?
+
+  firstSeenAt  DateTime @default(now())
+  lastSeenAt   DateTime @default(now())
+  messageCount Int      @default(0)
+
+  isChannelMember Boolean @default(false)
+
+  isBlocked Boolean @default(false)
+
+  @@unique([botInstanceId, telegramId])
+}
+
+model AnalyticsEvent {
+  id        String @id @default(cuid())
+  landingId String
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  type String
+
+  visitorId String?
+
+  metadata Json?
+
+  timestamp DateTime @default(now())
+
+  @@index([landingId, type, timestamp])
+}
+
+model AuditLog {
+  id String @id @default(cuid())
+
+  userId String
+  user   User @relation(fields: [userId], references: [id])
+
+  action     String
+  entityType String
+  entityId   String
+
+  changes Json?
+
+  ip        String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId])
+}
+
+

@@ -1,0 +1,15 @@
+node_modules
+.turbo
+.next
+dist
+coverage
+.DS_Store
+*.log
+.env
+!.env.example
+.pnpm-store
+reference/beutoapp
+reference/shopperapp
+
+
+
